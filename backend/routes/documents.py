@@ -1,6 +1,7 @@
 """Document management API routes."""
 
 import os
+import tempfile
 from typing import Optional
 from fastapi import APIRouter, UploadFile, File, Depends, HTTPException
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -14,7 +15,7 @@ from backend.services.chunker import chunk_document
 
 router = APIRouter()
 
-UPLOAD_DIR = "/tmp/uploads"
+UPLOAD_DIR = os.path.join(tempfile.gettempdir(), "uploads")
 os.makedirs(UPLOAD_DIR, exist_ok=True)
 
 

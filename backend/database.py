@@ -1,10 +1,19 @@
 """Database engine and session management with async SQLAlchemy."""
 
-from sqlalchemy.ext.asyncio import create_async_engine, async_sessionmaker, AsyncSession
+import logging
+import os
+
 from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
 from backend.config import get_settings
 
 settings = get_settings()
+logger = logging.getLogger(__name__)
+startup_status = {
+    "database_ready": False,
+    "database_error": None,
+}
 
 # Auto-fix: ensure DATABASE_URL uses asyncpg dialect (not psycopg2)
 db_url = settings.DATABASE_URL
@@ -35,10 +44,29 @@ async def get_db() -> AsyncSession:
 
 
 async def init_db():
-    """Initialize database: create pgvector extension and all tables."""
+    """Initialize the database without crashing the whole app on failure."""
     from backend.models import Base
 
-    async with engine.begin() as conn:
-        await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-        await conn.run_sync(Base.metadata.create_all)
-    print("✅ Database initialized with pgvector extension")
+    try:
+        async with engine.begin() as conn:
+            if os.getenv("VERCEL"):
+                await conn.execute(text("SELECT 1"))
+                startup_status["database_ready"] = True
+                startup_status["database_error"] = None
+                logger.info("Database connectivity check passed in serverless mode")
+                return
+
+            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+            await conn.run_sync(Base.metadata.create_all)
+
+        startup_status["database_ready"] = True
+        startup_status["database_error"] = None
+        logger.info("Database initialized with pgvector extension")
+    except Exception as exc:
+        startup_status["database_ready"] = False
+        startup_status["database_error"] = str(exc)
+        logger.exception("Database initialization failed; continuing startup")
+
+
+def get_startup_status() -> dict[str, str | bool | None]:
+    return dict(startup_status)

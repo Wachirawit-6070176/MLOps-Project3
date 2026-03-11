@@ -7,7 +7,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import FileResponse
 
-from backend.database import init_db
+from backend.database import init_db, get_startup_status
+from backend.services.mlflow_utils import get_mlflow_status
 
 from backend.routes.documents import router as documents_router
 from backend.routes.scraping import router as scraping_router
@@ -46,7 +47,14 @@ app.include_router(chunks_router, prefix="/api/chunks", tags=["Chunks"])
 
 @app.get("/api/health")
 async def health_check():
-    return {"status": "ok", "service": "Financial Data Agent"}
+    return {
+        "status": "ok",
+        "service": "Financial Data Agent",
+        "startup": {
+            "database": get_startup_status(),
+            "mlflow": get_mlflow_status(),
+        },
+    }
 
 
 # Serve frontend static files
@@ -70,5 +78,4 @@ if __name__ == "__main__":
     
     settings = get_settings()
     uvicorn.run("backend.main:app", host="0.0.0.0", port=8000, reload=True)
-
 

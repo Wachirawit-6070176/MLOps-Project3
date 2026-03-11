@@ -7,6 +7,7 @@ import os
 import re
 import time
 import asyncio
+import tempfile
 from typing import List, Dict, Any
 from urllib.parse import urlparse, urljoin
 
@@ -18,10 +19,11 @@ from backend.models import Document, Chunk
 from backend.services.chunker import chunk_document
 
 
-DOWNLOAD_DIR = "/tmp/downloads"
+TMP_DIR = tempfile.gettempdir()
+DOWNLOAD_DIR = os.path.join(TMP_DIR, "downloads")
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
-OUTPUT_DIR = "/tmp/scrape_output"
+OUTPUT_DIR = os.path.join(TMP_DIR, "scrape_output")
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 # Common headers to mimic a real browser

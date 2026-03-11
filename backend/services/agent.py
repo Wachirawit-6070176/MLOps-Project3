@@ -3,22 +3,13 @@
 import time
 from typing import Dict, Any
 from sqlalchemy.ext.asyncio import AsyncSession
-import mlflow
 from openai import AsyncOpenAI
 
 from backend.config import get_settings
+from backend.services.mlflow_utils import start_run, log_metric, log_param, log_text
 from backend.services.rag import vector_search, execute_text_to_sql
 
 settings = get_settings()
-
-if settings.MLFLOW_TRACKING_URI:
-    mlflow.set_tracking_uri(settings.MLFLOW_TRACKING_URI)
-else:
-    # Use /tmp on Vercel (read-only filesystem workaround)
-    import os
-    os.makedirs("/tmp/mlruns", exist_ok=True)
-    mlflow.set_tracking_uri("sqlite:////tmp/mlflow.db")
-mlflow.set_experiment("Financial_Data_Agent")
 
 
 async def classify_query_intent(question: str) -> str:
@@ -41,9 +32,9 @@ async def classify_query_intent(question: str) -> str:
         start_time = time.time()
         client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
         
-        with mlflow.start_run(nested=True, run_name="classify_intent") as run:
-            mlflow.log_param("model", settings.OPENAI_MODEL)
-            mlflow.log_text(prompt, "prompt_text.txt")
+        with start_run(nested=True, run_name="classify_intent"):
+            log_param("model", settings.OPENAI_MODEL)
+            log_text(prompt, "prompt_text.txt")
 
             response = await client.chat.completions.create(
                 model=settings.OPENAI_MODEL,
@@ -54,8 +45,8 @@ async def classify_query_intent(question: str) -> str:
             intent = response.choices[0].message.content.strip().lower()
             
             response_time = time.time() - start_time
-            mlflow.log_metric("response_time_sec", response_time)
-            mlflow.log_param("response_text", intent)
+            log_metric("response_time_sec", response_time)
+            log_param("response_text", intent)
 
             if "sql" in intent:
                 return "sql"
@@ -92,11 +83,11 @@ async def generate_final_answer(
         start_time = time.time()
         client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
         
-        with mlflow.start_run(nested=True, run_name="generate_final_answer") as run:
-            mlflow.log_param("model", settings.OPENAI_MODEL)
-            mlflow.log_param("question", question)
-            mlflow.log_param("method_used", method)
-            mlflow.log_text(prompt, "prompt_text.txt")
+        with start_run(nested=True, run_name="generate_final_answer"):
+            log_param("model", settings.OPENAI_MODEL)
+            log_param("question", question)
+            log_param("method_used", method)
+            log_text(prompt, "prompt_text.txt")
 
             response = await client.chat.completions.create(
                 model=settings.OPENAI_MODEL,
@@ -108,8 +99,8 @@ async def generate_final_answer(
             answer = response.choices[0].message.content.strip()
             
             response_time = time.time() - start_time
-            mlflow.log_metric("response_time_sec", response_time)
-            mlflow.log_text(answer, "response_text.txt")
+            log_metric("response_time_sec", response_time)
+            log_text(answer, "response_text.txt")
 
             return answer
     except Exception as e:

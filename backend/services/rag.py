@@ -2,25 +2,16 @@
 
 import json
 import time
-import mlflow
 from openai import AsyncOpenAI
 from typing import List, Dict, Any, Optional
 from sqlalchemy import text as sql_text, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.config import get_settings
 from backend.services.embedding import get_embedding
+from backend.services.mlflow_utils import start_run, log_metric, log_param, log_text
 from backend.models import Chunk, Document
 
 settings = get_settings()
-
-if settings.MLFLOW_TRACKING_URI:
-    mlflow.set_tracking_uri(settings.MLFLOW_TRACKING_URI)
-else:
-    # Use /tmp on Vercel (read-only filesystem workaround)
-    import os
-    os.makedirs("/tmp/mlruns", exist_ok=True)
-    mlflow.set_tracking_uri("sqlite:////tmp/mlflow.db")
-mlflow.set_experiment("Financial_Data_Agent")
 
 
 async def vector_search(
@@ -93,10 +84,10 @@ async def generate_sql_from_query(question: str, session: AsyncSession) -> str:
         start_time = time.time()
         client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
         
-        with mlflow.start_run(nested=True, run_name="generate_sql") as run:
-            mlflow.log_param("model", settings.OPENAI_MODEL)
-            mlflow.log_param("question", question)
-            mlflow.log_text(prompt, "prompt_text.txt")
+        with start_run(nested=True, run_name="generate_sql"):
+            log_param("model", settings.OPENAI_MODEL)
+            log_param("question", question)
+            log_text(prompt, "prompt_text.txt")
 
             response = await client.chat.completions.create(
                 model=settings.OPENAI_MODEL,
@@ -115,8 +106,8 @@ async def generate_sql_from_query(question: str, session: AsyncSession) -> str:
                 sql = sql.strip()
 
             response_time = time.time() - start_time
-            mlflow.log_metric("response_time_sec", response_time)
-            mlflow.log_text(sql, "generated_sql.txt")
+            log_metric("response_time_sec", response_time)
+            log_text(sql, "generated_sql.txt")
 
             return sql
     except Exception as e:
