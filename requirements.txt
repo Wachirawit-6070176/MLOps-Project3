@@ -7,14 +7,8 @@ python-multipart>=0.0.20
 sqlalchemy[asyncio]>=2.0.36
 asyncpg>=0.30.0
 pgvector>=0.3.6
-psycopg2-binary>=2.9.10
-
-# Background Tasks
-redis>=5.2.0
-celery>=5.4.0
 
 # Web Scraping
-playwright>=1.49.0
 httpx>=0.28.0
 
 # Thai NLP
@@ -22,9 +16,8 @@ pythainlp>=5.0.0
 
 # ML / Embeddings
 numpy>=1.26.0
-scikit-learn>=1.6.0
 openai>=1.50.0
-mlflow>=2.10.0
+mlflow-skinny>=2.10.0
 
 # Utilities
 python-dotenv>=1.0.0
