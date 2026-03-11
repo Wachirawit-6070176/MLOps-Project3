@@ -16,13 +16,10 @@ class Settings(BaseSettings):
     # Redis
     REDIS_URL: str = "redis://localhost:6379/0"
 
-    # Ollama Embeddings (Keep for now, but migrating LLM to OpenAI)
-    OLLAMA_HOST: str = "http://localhost:11434"
-    EMBED_MODEL: str = "nomic-embed-text:latest"
-
     # OpenAI & MLflow
     OPENAI_API_KEY: str = ""
     OPENAI_MODEL: str = "gpt-4o-mini"
+    OPENAI_EMBED_MODEL: str = "text-embedding-3-small"
     MLFLOW_TRACKING_URI: str = ""
     MLFLOW_TRACKING_USERNAME: str = ""
     MLFLOW_TRACKING_PASSWORD: str = ""

@@ -1,17 +1,17 @@
 """
-Web scraper service — calls pw_worker.py in a separate process
-to avoid Uvicorn event-loop conflicts on Windows.
+Web scraper service — lightweight httpx + BeautifulSoup approach.
+No Playwright, no subprocess — fully Vercel/serverless compatible.
 """
 
 import os
-import sys
 import re
-import json
 import time
 import asyncio
-import subprocess
-from typing import List, Dict, Any, Optional
-from urllib.parse import urlparse
+from typing import List, Dict, Any
+from urllib.parse import urlparse, urljoin
+
+import httpx
+from bs4 import BeautifulSoup
 
 from backend.database import AsyncSessionLocal
 from backend.models import Document, Chunk
@@ -25,9 +25,16 @@ OUTPUT_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", "scr
 OUTPUT_DIR = os.path.abspath(OUTPUT_DIR)
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
-# Path to the worker script
-PW_WORKER = os.path.join(os.path.dirname(__file__), "pw_worker.py")
-PYTHON_EXE = sys.executable
+# Common headers to mimic a real browser
+HEADERS = {
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/120.0.0.0 Safari/537.36"
+    ),
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "en-US,en;q=0.9,th;q=0.8",
+}
 
 
 def _safe_folder_name(name: str, max_len: int = 40) -> str:
@@ -36,68 +43,73 @@ def _safe_folder_name(name: str, max_len: int = 40) -> str:
     return name[:max_len] or "site"
 
 
-def _run_pw_worker(command: str, args: dict) -> Any:
-    """Run pw_worker.py in a subprocess and return the parsed JSON result."""
-    # Force UTF-8 encoding in the child process
-    env = os.environ.copy()
-    env["PYTHONIOENCODING"] = "utf-8"
-    env["PYTHONLEGACYWINDOWSSTDIO"] = "0"
+def _extract_text_from_html(html: str) -> str:
+    """Extract clean text content from HTML using BeautifulSoup."""
+    soup = BeautifulSoup(html, "html.parser")
 
-    cmd = [PYTHON_EXE, "-u", PW_WORKER, command, json.dumps(args, ensure_ascii=False)]
+    # Remove script, style, nav, footer elements
+    for tag in soup(["script", "style", "nav", "footer", "header", "aside", "noscript"]):
+        tag.decompose()
 
-    try:
-        proc = subprocess.Popen(
-            cmd,
-            stdout=subprocess.PIPE,
-            stderr=subprocess.PIPE,
-            env=env,
-        )
-        stdout_bytes, stderr_bytes = proc.communicate(timeout=300)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        print("⚠️ pw_worker timed out (300s)")
-        return None
-    except Exception as e:
-        print(f"⚠️ pw_worker failed to start: {e}")
-        return None
+    # Get text with newlines between blocks
+    text = soup.get_text(separator="\n", strip=True)
 
-    # Decode output safely
-    stdout = stdout_bytes.decode("utf-8", errors="replace") if stdout_bytes else ""
-    stderr = stderr_bytes.decode("utf-8", errors="replace") if stderr_bytes else ""
+    # Clean up excessive whitespace
+    text = re.sub(r'\n{3,}', '\n\n', text)
+    return text.strip()
 
-    if proc.returncode != 0:
-        print(f"⚠️ pw_worker [{command}] exit code {proc.returncode}")
-        print(f"   stderr: {stderr[-500:]}")
-        return None
 
-    marker = "__PW_RESULT__"
-    if marker in stdout:
-        json_str = stdout.split(marker, 1)[1].strip()
-        try:
-            return json.loads(json_str)
-        except json.JSONDecodeError as e:
-            print(f"⚠️ JSON parse error: {e}")
-            print(f"   json_str: {json_str[:300]}")
-            return None
-    else:
-        print(f"⚠️ No result marker in worker output")
-        print(f"   stdout: {stdout[:300]}")
-        print(f"   stderr: {stderr[:300]}")
-        return None
+def _extract_links_from_html(html: str, base_url: str) -> List[str]:
+    """Extract all absolute links from HTML."""
+    soup = BeautifulSoup(html, "html.parser")
+    links = []
+    for a in soup.find_all("a", href=True):
+        href = a["href"]
+        absolute = urljoin(base_url, href)
+        if absolute.startswith("http"):
+            links.append(absolute)
+    return list(set(links))
 
+
+def _extract_images_from_html(html: str, base_url: str) -> List[str]:
+    """Extract all image URLs from HTML."""
+    soup = BeautifulSoup(html, "html.parser")
+    images = []
+    for img in soup.find_all("img", src=True):
+        src = img["src"]
+        absolute = urljoin(base_url, src)
+        if absolute.startswith("http"):
+            images.append(absolute)
+    return list(set(images))
 
 
 # ============================================================
 # Async wrappers for FastAPI
 # ============================================================
 async def fetch_google_search_results(keyword: str, max_results: int = 3) -> List[Dict[str, str]]:
-    """Search Google via Playwright subprocess."""
-    result = await asyncio.to_thread(
-        _run_pw_worker,
-        "google_search",
-        {"keyword": keyword, "max_results": max_results},
-    )
-    return result if isinstance(result, list) else []
+    """Search Google via httpx (simple HTML scraping, no browser needed)."""
+    try:
+        async with httpx.AsyncClient(timeout=30.0, headers=HEADERS, follow_redirects=True) as client:
+            url = f"https://www.google.com/search?q={keyword}&num={max_results}"
+            response = await client.get(url)
+            response.raise_for_status()
+
+            soup = BeautifulSoup(response.text, "html.parser")
+            results = []
+            for g in soup.select("div.g"):
+                a_tag = g.select_one("a")
+                title_tag = g.select_one("h3")
+                if a_tag and title_tag and a_tag.get("href", "").startswith("http"):
+                    results.append({
+                        "url": a_tag["href"],
+                        "title": title_tag.get_text(strip=True),
+                    })
+                if len(results) >= max_results:
+                    break
+            return results
+    except Exception as e:
+        print(f"⚠️ Google search failed: {e}")
+        return []
 
 
 async def scrape_url(
@@ -107,29 +119,40 @@ async def scrape_url(
     max_files: int = 20,
     save_folder: str = "",
 ) -> Dict[str, Any]:
-    """Scrape a URL via Playwright subprocess."""
-    result = await asyncio.to_thread(
-        _run_pw_worker,
-        "scrape_url",
-        {"url": url, "max_files": max_files, "save_folder": save_folder},
-    )
-    if result is None:
+    """Scrape a URL via httpx + BeautifulSoup (no Playwright needed)."""
+    try:
+        async with httpx.AsyncClient(timeout=30.0, headers=HEADERS, follow_redirects=True) as client:
+            response = await client.get(url)
+            response.raise_for_status()
+            html = response.text
+    except Exception as e:
         return {
             "success": False,
-            "error": "Playwright worker failed — check terminal for details",
+            "error": f"Failed to fetch URL: {e}",
             "files": [],
             "images": [],
             "page_text": "",
             "links_found": [],
             "url": url,
         }
-        
+
+    page_text = _extract_text_from_html(html)
+    links = _extract_links_from_html(html, url)
+    images = _extract_images_from_html(html, url)
+
+    result = {
+        "success": True,
+        "url": url,
+        "page_text": page_text,
+        "links_found": links[:50],
+        "images": [{"url": img} for img in images[:max_files]],
+        "files": [],
+    }
+
     # --- RAG Ingestion Block ---
-    page_text = result.get("page_text", "").strip()
     if page_text:
         try:
             async with AsyncSessionLocal() as db:
-                # 1. Save Document
                 doc = Document(
                     filename=_safe_folder_name(urlparse(url).netloc) + ".txt",
                     doc_type="web_scrape",
@@ -140,8 +163,7 @@ async def scrape_url(
                 db.add(doc)
                 await db.commit()
                 await db.refresh(doc)
-                
-                # 2. Chunk and Embedding
+
                 chunk_results = await chunk_document(page_text)
                 for cr in chunk_results:
                     chunk = Chunk(
@@ -157,16 +179,16 @@ async def scrape_url(
                         },
                     )
                     db.add(chunk)
-                
+
                 doc.status = "completed"
                 await db.commit()
-                
+
                 result["rag_chunks_created"] = len(chunk_results)
                 result["rag_document_id"] = doc.id
         except Exception as e:
             print(f"⚠️ Failed to ingest scraped content into RAG: {e}")
             result["rag_error"] = str(e)
-            
+
     return result
 
 
@@ -178,7 +200,6 @@ async def scrape_by_keyword(
     """Search Google for keyword, follow top N links, and scrape them (Async Generator)."""
     yield {"status": "searching", "message": f"🔍 กำลังค้นหา keyword '{keyword}' ใน Google..."}
 
-    # Create a keyword-based output folder
     safe_kw = _safe_folder_name(keyword)
     ts = time.strftime("%Y%m%d_%H%M%S")
     keyword_folder = os.path.join(OUTPUT_DIR, f"{safe_kw}_{ts}")
@@ -212,16 +233,16 @@ async def scrape_by_keyword(
         domain = _safe_folder_name(urlparse(url).netloc)
         site_folder = os.path.join(keyword_folder, f"{idx:02d}_{domain}")
 
-        yield {"status": "scraping", "message": f"🕷️ [เว็บ {idx}/{len(urls)}] กำลังดึงข้อความและรูปภาพจาก {domain} ..."}
+        yield {"status": "scraping", "message": f"🕷️ [เว็บ {idx}/{len(urls)}] กำลังดึงข้อความจาก {domain} ..."}
 
         result = await scrape_url(url, max_files=max_files_per_site, save_folder=site_folder)
         result["source_url"] = url
         result["search_title"] = target.get("title", "")
         result["rank"] = idx
-        
+
         if result.get("rag_document_id"):
             yield {"status": "ingesting", "message": f"🧠 [เว็บ {idx}/{len(urls)}] นำเข้าข้อมูล '{domain}' สู่ระบบ RAG เสร็จสมบูรณ์ (ได้ {result.get('rag_chunks_created')} chunks)"}
-            
+
         all_results.append(result)
 
     total_files = []
@@ -240,5 +261,5 @@ async def scrape_by_keyword(
         "files": total_files,
         "results": all_results,
     }
-    
+
     yield {"status": "done", "result": final_result}

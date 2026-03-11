@@ -5,14 +5,15 @@
 """
 
 import re
-import httpx
 import numpy as np
-from typing import List, Optional
+from openai import AsyncOpenAI
+from typing import List
 from dataclasses import dataclass, field
 from backend.config import get_settings
 from backend.services.embedding import get_embedding, get_embeddings_batch
 
 settings = get_settings()
+client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY)
 
 
 @dataclass
@@ -29,11 +30,9 @@ class ChunkResult:
 
 def _split_into_sentences(text: str) -> List[str]:
     """Split text into sentences using Thai and English delimiters."""
-    # Split on Thai sentence endings, periods, newlines
-    parts = re.split(r'(?<=[。\.\!\?\n])\s*|(?<=\n)\s*', text)
+    parts = re.split(r'(?<=[。\.!\?\n])\s*|(?<=\n)\s*', text)
     sentences = [s.strip() for s in parts if s.strip()]
 
-    # If too few sentences, also split on double spaces
     if len(sentences) < 3:
         new_sentences = []
         for s in sentences:
@@ -58,26 +57,19 @@ async def semantic_split(
     min_chunk_size: int = 100,
     max_chunk_size: int = 2000,
 ) -> List[str]:
-    """Split text into chunks based on semantic similarity boundaries.
-
-    Embeds each sentence, finds points of high semantic distance,
-    and splits at those boundaries.
-    """
+    """Split text into chunks based on semantic similarity boundaries."""
     sentences = _split_into_sentences(text)
 
     if len(sentences) <= 1:
         return [text] if text.strip() else []
 
-    # Get embeddings for all sentences
     embeddings = await get_embeddings_batch(sentences)
 
-    # Calculate cosine distances between consecutive sentences
     distances = []
     for i in range(len(embeddings) - 1):
         dist = _cosine_distance(embeddings[i], embeddings[i + 1])
         distances.append(dist)
 
-    # Find split points where distance exceeds threshold
     if distances:
         mean_dist = np.mean(distances)
         std_dist = np.std(distances)
@@ -93,8 +85,6 @@ async def semantic_split(
         next_sentence = sentences[i + 1]
         next_length = current_length + len(next_sentence)
 
-        # Split if: semantic boundary detected AND chunk is large enough
-        #        OR: chunk exceeds max size
         should_split = (
             (dist > dynamic_threshold and current_length >= min_chunk_size) or
             next_length > max_chunk_size
@@ -108,7 +98,6 @@ async def semantic_split(
             current_chunk_sentences.append(next_sentence)
             current_length = next_length
 
-    # Add the last chunk
     if current_chunk_sentences:
         chunks.append(" ".join(current_chunk_sentences))
 
@@ -116,26 +105,18 @@ async def semantic_split(
 
 
 async def generate_chunk_summary(chunk_text: str) -> str:
-    """Use Ollama LLM to generate a brief summary for a chunk."""
-    prompt = (
-        "สรุปข้อความต่อไปนี้ให้สั้นกระชับใน 1-2 ประโยค เป็นภาษาไทย:\n\n"
-        f"{chunk_text[:1500]}\n\n"
-        "สรุป:"
-    )
-
+    """Use OpenAI GPT to generate a brief summary for a chunk."""
     try:
-        async with httpx.AsyncClient(timeout=60.0) as client:
-            response = await client.post(
-                f"{settings.OLLAMA_HOST}/api/generate",
-                json={
-                    "model": settings.OLLAMA_LLM_MODEL,
-                    "prompt": prompt,
-                    "stream": False,
-                    "options": {"temperature": 0.3, "num_predict": 150}
-                }
-            )
-            response.raise_for_status()
-            return response.json().get("response", "").strip()
+        response = await client.chat.completions.create(
+            model=settings.OPENAI_MODEL,
+            messages=[
+                {"role": "system", "content": "คุณเป็นผู้เชี่ยวชาญในการสรุปเนื้อหา ให้สรุปข้อความต่อไปนี้ให้สั้นกระชับใน 1-2 ประโยค เป็นภาษาไทย"},
+                {"role": "user", "content": chunk_text[:1500]},
+            ],
+            temperature=0.3,
+            max_tokens=150,
+        )
+        return response.choices[0].message.content.strip()
     except Exception as e:
         print(f"⚠️ LLM summary generation failed: {e}")
         return ""
@@ -146,17 +127,7 @@ async def chunk_document(
     semantic_threshold: float = 0.5,
     generate_summaries: bool = True,
 ) -> List[ChunkResult]:
-    """Full chunking pipeline: semantic split + LLM enrichment + embeddings.
-
-    Args:
-        text: The cleaned document text
-        semantic_threshold: Sensitivity for semantic splitting (higher = fewer splits)
-        generate_summaries: Whether to generate LLM summaries for each chunk
-
-    Returns:
-        List of ChunkResult objects with text, summary, and embedding
-    """
-    # Step 1: Semantic split
+    """Full chunking pipeline: semantic split + LLM enrichment + embeddings."""
     chunk_texts = await semantic_split(text, threshold=semantic_threshold)
 
     if not chunk_texts:
@@ -166,12 +137,10 @@ async def chunk_document(
     char_offset = 0
 
     for i, chunk_text in enumerate(chunk_texts):
-        # Step 2: LLM enrichment (generate summary)
         summary = ""
         if generate_summaries:
             summary = await generate_chunk_summary(chunk_text)
 
-        # Step 3: Create embedding (combine text + summary for richer embedding)
         embed_input = f"{summary}\n{chunk_text}" if summary else chunk_text
         embedding = await get_embedding(embed_input)
 
@@ -185,6 +154,6 @@ async def chunk_document(
             end_char=char_offset + len(chunk_text),
         )
         results.append(result)
-        char_offset += len(chunk_text) + 1  # +1 for the space between chunks
+        char_offset += len(chunk_text) + 1
 
     return results

@@ -8,11 +8,9 @@ sqlalchemy[asyncio]>=2.0.36
 asyncpg>=0.30.0
 pgvector>=0.3.6
 
-# Web Scraping
+# HTTP Client & Scraping
 httpx>=0.28.0
-
-# Thai NLP
-pythainlp>=5.0.0
+beautifulsoup4>=4.12.0
 
 # ML / Embeddings
 numpy>=1.26.0
@@ -24,4 +22,3 @@ python-dotenv>=1.0.0
 pydantic>=2.10.0
 pydantic-settings>=2.7.0
 aiofiles>=24.1.0
-beautifulsoup4>=4.12.0
