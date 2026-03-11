@@ -15,6 +15,11 @@ settings = get_settings()
 
 if settings.MLFLOW_TRACKING_URI:
     mlflow.set_tracking_uri(settings.MLFLOW_TRACKING_URI)
+else:
+    # Use /tmp on Vercel (read-only filesystem workaround)
+    import os
+    os.makedirs("/tmp/mlruns", exist_ok=True)
+    mlflow.set_tracking_uri("sqlite:////tmp/mlflow.db")
 mlflow.set_experiment("Financial_Data_Agent")
 
 
