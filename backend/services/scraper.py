@@ -18,11 +18,10 @@ from backend.models import Document, Chunk
 from backend.services.chunker import chunk_document
 
 
-DOWNLOAD_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "downloads")
+DOWNLOAD_DIR = "/tmp/downloads"
 os.makedirs(DOWNLOAD_DIR, exist_ok=True)
 
-OUTPUT_DIR = os.path.join(os.path.dirname(os.path.dirname(__file__)), "..", "scrape_output")
-OUTPUT_DIR = os.path.abspath(OUTPUT_DIR)
+OUTPUT_DIR = "/tmp/scrape_output"
 os.makedirs(OUTPUT_DIR, exist_ok=True)
 
 # Common headers to mimic a real browser
