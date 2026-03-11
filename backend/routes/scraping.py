@@ -39,7 +39,7 @@ async def scrape_single_url(request: ScrapeURLRequest):
 
 @router.post("/keyword")
 async def scrape_by_keyword_endpoint(request: ScrapeKeywordRequest):
-    """Search by keyword on Google and scrape top N results (Streams progress)."""
+    """Search by keyword via lightweight web-search providers and stream progress."""
     async def event_generator():
         async for chunk in scrape_by_keyword(
             keyword=request.keyword,
@@ -49,4 +49,3 @@ async def scrape_by_keyword_endpoint(request: ScrapeKeywordRequest):
             yield json.dumps(chunk, ensure_ascii=False) + "\n"
 
     return StreamingResponse(event_generator(), media_type="application/x-ndjson")
-

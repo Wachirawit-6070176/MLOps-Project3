@@ -90,10 +90,14 @@ async function uploadFiles(files) {
 
         try {
             const result = await api.upload('/documents/upload', files[i]);
+            const suffix = result.storage_backend === 'fallback' ? ' (fallback storage)' : '';
             showToast(
-                `${files[i].name}: ${result.chunks_created} chunks, ${result.tables_extracted} tables`,
+                `${files[i].name}: ${result.chunks_created} chunks, ${result.tables_extracted} tables${suffix}`,
                 'success'
             );
+            if (result.warning) {
+                showToast(result.warning, 'warning', 6000);
+            }
         } catch (e) {
             showToast(`Failed to process ${files[i].name}: ${e.message}`, 'error');
         }
@@ -110,7 +114,8 @@ async function loadDocumentList() {
     try {
         const data = await api.get('/documents');
         const docs = data.documents || [];
-        countLabel.textContent = `${docs.length} documents`;
+        const backendLabel = data.storage_backend === 'fallback' ? ' (fallback storage)' : '';
+        countLabel.textContent = `${docs.length} documents${backendLabel}`;
 
         if (docs.length === 0) {
             listEl.innerHTML = `

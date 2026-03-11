@@ -2,9 +2,11 @@
 
 import logging
 import os
+from urllib.parse import urlparse
 
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.pool import NullPool
 
 from backend.config import get_settings
 
@@ -20,12 +22,30 @@ db_url = settings.DATABASE_URL
 if db_url.startswith("postgresql://"):
     db_url = db_url.replace("postgresql://", "postgresql+asyncpg://", 1)
 
-engine = create_async_engine(
-    db_url,
-    echo=False,
-    pool_size=10,
-    max_overflow=20,
-)
+parsed_db_url = urlparse(db_url)
+is_local_db = parsed_db_url.hostname in {"localhost", "127.0.0.1", None}
+is_serverless = bool(os.getenv("VERCEL"))
+
+connect_args = {
+    "timeout": 15,
+}
+if is_serverless:
+    connect_args["statement_cache_size"] = 0
+if not is_local_db and "sslmode=" not in db_url:
+    connect_args["ssl"] = "require"
+
+engine_kwargs = {
+    "echo": False,
+    "pool_pre_ping": True,
+    "connect_args": connect_args,
+}
+if is_serverless:
+    engine_kwargs["poolclass"] = NullPool
+else:
+    engine_kwargs["pool_size"] = 5
+    engine_kwargs["max_overflow"] = 5
+
+engine = create_async_engine(db_url, **engine_kwargs)
 
 AsyncSessionLocal = async_sessionmaker(
     engine,

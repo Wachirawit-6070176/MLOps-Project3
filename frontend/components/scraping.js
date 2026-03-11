@@ -1,21 +1,21 @@
 /**
  * Web Scraping Component
- * Simple keyword input + max Google results slider
+ * Simple keyword input + max web-search results slider
  */
 
 function renderScraping(container) {
     container.innerHTML = `
         <div class="page-header">
             <h1>Web Scraping</h1>
-            <p>ใส่ keyword แล้วระบบจะค้นหาผ่าน Google และดึงเอกสาร PDF/รูปภาพจากเว็บที่เกี่ยวข้องแบบอัตโนมัติ</p>
+            <p>ใส่ keyword แล้วระบบจะค้นหาผ่าน web search และดึงข้อมูลจากเว็บที่เกี่ยวข้องแบบอัตโนมัติ</p>
         </div>
 
         <!-- Simple keyword scraping card -->
         <div class="card" style="margin-bottom:24px">
             <div class="card-header">
                 <div>
-                    <div class="card-title">🔍 Scrape by Keyword (Google Search)</div>
-                    <div class="card-subtitle">ใส่ keyword และกำหนดจำนวนเว็บผลลัพธ์จาก Google ที่ต้องการดึงข้อมูล</div>
+                    <div class="card-title">🔍 Scrape by Keyword (Web Search)</div>
+                    <div class="card-subtitle">ใส่ keyword และกำหนดจำนวนเว็บผลลัพธ์จาก search providers ที่ต้องการดึงข้อมูล</div>
                 </div>
             </div>
 
@@ -27,12 +27,12 @@ function renderScraping(container) {
 
             <!-- Max sites slider -->
             <div class="input-group">
-                <label>จำนวนเว็บจาก Google ที่จะ scrape: <strong id="max-sites-label">3</strong></label>
+                <label>จำนวนเว็บจาก web search ที่จะ scrape: <strong id="max-sites-label">3</strong></label>
                 <input type="range" id="max-sites-slider" min="1" max="10" value="3" class="input-field"
                     style="padding:8px 0;cursor:pointer;accent-color:var(--accent-primary)"
                     oninput="document.getElementById('max-sites-label').textContent = this.value">
                 <small class="text-muted" style="display:block;margin-top:4px;font-size:0.75rem">
-                    ระบบจะค้นหาใน Google และไล่กดเข้าไปทีละเว็บ (สูงสุดไม่เกินตัวเลขที่เลือก)
+                    ระบบจะค้นหาใน search providers และไล่ดึงข้อมูลทีละเว็บ (สูงสุดไม่เกินตัวเลขที่เลือก)
                 </small>
             </div>
 
@@ -46,7 +46,7 @@ function renderScraping(container) {
 
             <button class="btn btn-primary" id="btn-scrape" onclick="startScraping()" style="width:100%;justify-content:center;padding:14px;margin-top:16px">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-                ค้นหาใน Google และเริ่ม Scraping
+                ค้นหาและเริ่ม Scraping
             </button>
         </div>
 
@@ -58,7 +58,7 @@ function renderScraping(container) {
             <div id="scrape-progress">
                 <div class="loader">
                     <span class="loader-spinner"></span>
-                    <span id="scrape-progress-text">กำลังเริ่มต้นค้นหาใน Google...</span>
+                    <span id="scrape-progress-text">กำลังเริ่มต้นค้นหาผ่าน web search...</span>
                 </div>
             </div>
         </div>
@@ -91,7 +91,7 @@ async function startScraping() {
     const progressCard = document.getElementById('scrape-progress-card');
     const progressText = document.getElementById('scrape-progress-text');
     progressCard.style.display = 'block';
-    progressText.textContent = `กำลังค้นหา keyword "${keyword}" ใน Google และ scrape Top ${maxSites} เว็บ...`;
+    progressText.textContent = `กำลังค้นหา keyword "${keyword}" ผ่าน web search และ scrape Top ${maxSites} เว็บ...`;
 
     try {
         const response = await fetch('/api/scrape/keyword', {
@@ -153,7 +153,7 @@ async function startScraping() {
         btn.disabled = false;
         btn.innerHTML = `
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
-            ค้นหาใน Google และเริ่ม Scraping
+            ค้นหาและเริ่ม Scraping
         `;
     }
 }
@@ -248,4 +248,3 @@ function displayScrapeResults(result) {
         ` : ''}
     `;
 }
-

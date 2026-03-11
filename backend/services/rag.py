@@ -2,12 +2,14 @@
 
 import json
 import time
+import numpy as np
 from openai import AsyncOpenAI
 from typing import List, Dict, Any, Optional
 from sqlalchemy import text as sql_text, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from backend.config import get_settings
 from backend.services.embedding import get_embedding
+from backend.services.fallback_store import list_all_chunks
 from backend.services.mlflow_utils import start_run, log_metric, log_param, log_text
 from backend.models import Chunk, Document
 
@@ -22,28 +24,55 @@ async def vector_search(
     """Search chunks by semantic similarity using pgvector cosine distance."""
     query_embedding = await get_embedding(query)
 
-    stmt = (
-        select(Chunk, Document.filename, Chunk.embedding.cosine_distance(query_embedding).label("distance"))
-        .join(Document, Document.id == Chunk.document_id)
-        .where(Chunk.embedding.is_not(None))
-        .order_by(Chunk.embedding.cosine_distance(query_embedding))
-        .limit(top_k)
-    )
-    result = await session.execute(stmt)
-    rows = result.all()
+    try:
+        stmt = (
+            select(Chunk, Document.filename, Chunk.embedding.cosine_distance(query_embedding).label("distance"))
+            .join(Document, Document.id == Chunk.document_id)
+            .where(Chunk.embedding.is_not(None))
+            .order_by(Chunk.embedding.cosine_distance(query_embedding))
+            .limit(top_k)
+        )
+        result = await session.execute(stmt)
+        rows = result.all()
 
-    return [
-        {
-            "chunk_id": chunk.id,
-            "text": chunk.chunk_text,
-            "summary": chunk.summary,
-            "chunk_index": chunk.chunk_index,
-            "document_id": chunk.document_id,
-            "filename": filename,
-            "similarity": 1.0 - float(distance),
-        }
-        for chunk, filename, distance in rows
-    ]
+        return [
+            {
+                "chunk_id": chunk.id,
+                "text": chunk.chunk_text,
+                "summary": chunk.summary,
+                "chunk_index": chunk.chunk_index,
+                "document_id": chunk.document_id,
+                "filename": filename,
+                "similarity": 1.0 - float(distance),
+            }
+            for chunk, filename, distance in rows
+        ]
+    except Exception:
+        fallback_chunks = []
+        query_vec = np.array(query_embedding)
+        query_norm = np.linalg.norm(query_vec) + 1e-10
+
+        for chunk in list_all_chunks():
+            embedding = chunk.get("embedding")
+            if not embedding:
+                continue
+
+            chunk_vec = np.array(embedding)
+            similarity = float(np.dot(query_vec, chunk_vec) / (query_norm * (np.linalg.norm(chunk_vec) + 1e-10)))
+            fallback_chunks.append(
+                {
+                    "chunk_id": chunk["chunk_id"],
+                    "text": chunk["text"],
+                    "summary": chunk.get("summary"),
+                    "chunk_index": chunk["chunk_index"],
+                    "document_id": chunk["document_id"],
+                    "filename": chunk["filename"],
+                    "similarity": similarity,
+                }
+            )
+
+        fallback_chunks.sort(key=lambda item: item["similarity"], reverse=True)
+        return fallback_chunks[:top_k]
 
 
 async def generate_sql_from_query(question: str, session: AsyncSession) -> str:
